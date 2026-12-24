@@ -1,0 +1,2 @@
+# Native OS certificate validation. Python 3.11+.
+truststore==0.10.4
