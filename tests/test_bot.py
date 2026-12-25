@@ -248,15 +248,18 @@ class EventTests(unittest.TestCase):
         self.assertEqual(len(self.brain.calls), 1)
         self.assertEqual(self.bot.memory.get(44), history)
 
-    def test_greeting_with_question_is_once_per_dialogue_and_reset(self):
-        for cmid in (1, 2):
-            self.bot.event(event('Здравствуйте, сколько стоит Figma?', cmid=cmid))
+    def test_explicit_greeting_is_answered_even_in_existing_dialogue(self):
+        self.bot.event(event(cmid=1))
+        self.assertFalse(self.vk.sent[-1][2].startswith('Здравствуйте!'))
+        for cmid in (2, 3):
+            self.bot.event(event('Здравствуйте. Сколько стоит курс «Дизайн в Figma»?', cmid=cmid))
             answer = self.vk.sent[-1][2]
-            self.assertEqual(answer.startswith('Здравствуйте!'), cmid == 1)
+            self.assertTrue(answer.startswith('Здравствуйте!'))
             self.assertIn('6 900', answer)
-        self.bot.event(event('/reset', cmid=3))
         self.bot.event(event('Привет, сколько стоит Figma?', cmid=4))
         self.assertTrue(self.vk.sent[-1][2].startswith('Привет!'))
+        self.bot.event(event('Сколько стоит Figma?', cmid=5))
+        self.assertFalse(self.vk.sent[-1][2].startswith(('Привет!', 'Здравствуйте!')))
 
     def test_manager_without_model_call(self):
         self.bot.event(event('Позовите менеджера'))

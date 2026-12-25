@@ -129,7 +129,6 @@ class Bot:
         self.limits = Limits()
         self.memory = ConversationMemory()
         self.throttled = TTLCache(ttl=60)
-        self.greeted = TTLCache(ttl=1800)
 
     def deliver(self, peer, cmid, answer):
         self.vk.send(peer, cmid, answer)
@@ -158,7 +157,6 @@ class Bot:
         # Reset takes effect even if rate limits suppress the acknowledgement.
         if cmd == '/reset':
             self.memory.clear(peer)
-            self.greeted.remove(peer)
         if not self.limits.allow(peer):
             # One acknowledgement per minute; repeated excess events remain bounded.
             if not self.throttled.has(peer):
@@ -185,7 +183,7 @@ class Bot:
                 answer = self.brain.answer(text, history=self.memory.get(peer))
                 remember = answer != self.brain.kb.fallback()
             hello, remainder = greeting(text)
-            if (hello and remainder and not self.greeted.has(peer)
+            if (hello and remainder
                     and len(text) <= MAX_INPUT and not sensitive(text)):
                 answer = hello + ' ' + answer
         if cmd and not cmd.startswith('/'):
@@ -201,8 +199,6 @@ class Bot:
                     self.vk.typing(peer)
                     time.sleep(max(0, self.min_reply_delay - (time.monotonic() - started)))
         self.deliver(peer, cmid, answer)
-        if cmd and not cmd.startswith('/'):
-            self.greeted.put(peer)
         # Commit only after delivery, so failed sends and duplicate events add no turns.
         if remember:
             self.memory.add(peer, text, answer)
