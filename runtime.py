@@ -4,7 +4,7 @@ import os
 
 from config import ConfigError
 
-APP_VERSION = '2026.12.24.5'
+APP_VERSION = '2026.12.24.9'
 
 
 @contextmanager

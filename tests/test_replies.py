@@ -11,6 +11,17 @@ class ShortReplyTests(unittest.TestCase):
         self.kb = Knowledge.load()
         self.email = self.kb.manager
 
+    def test_program_descriptions_are_separated_for_vk(self):
+        answer = self.kb.render(plan(['program_1.description', 'program_2.description',
+                                      'program_3.description']))
+        blocks = answer.split('\n\n')
+        self.assertEqual(len(blocks), 3)
+        for block, name in zip(blocks, ('Дизайн в Figma', 'Видеомонтаж с нуля', 'Создание сайтов без кода')):
+            self.assertTrue(block.startswith(f'«{name}»\n• '))
+            self.assertIn('\n• Итоговое задание', block)
+        single = self.kb.render(plan(['program_1.description']))
+        self.assertEqual(single, blocks[0])
+
     def test_unknown_topics_have_exact_short_replies(self):
         examples = [
             ('Выдаётся ли сертификат?', 'Уточните у менеджера'),

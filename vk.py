@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from urllib.parse import urlencode, urlsplit
-from brain import NOTICE, local_reply
+from brain import NOTICE, greeting, local_reply, sensitive, MAX_INPUT
 from conversation import ConversationMemory
 from transport import APIError, Transport
 
@@ -69,7 +69,7 @@ class VK:
         self.next_call = 0.0
 
     def call(self, method, **params):
-        if method not in ('groups.getLongPollServer', 'messages.send'):
+        if method not in ('groups.getLongPollServer', 'messages.send', 'messages.setActivity'):
             raise APIError('VK')
         delay = self.next_call - time.monotonic()
         if delay > 0:
@@ -113,22 +113,26 @@ class VK:
         return self.call('messages.send', peer_id=peer, random_id=random_id or 1,
                          message=text, dont_parse_links=1)
 
+    def typing(self, peer):
+        # VK may reject activity for some token types. Replies must still work.
+        try:
+            self.call('messages.setActivity', group_id=self.settings.group_id, peer_id=peer, type='typing')
+        except APIError as exc:
+            LOG.info('Индикатор печати недоступен: %s', exc)
+
 
 class Bot:
-    def __init__(self, vk, brain):
+    def __init__(self, vk, brain, min_reply_delay=7):
         self.vk, self.brain = vk, brain
+        self.min_reply_delay = min_reply_delay
         self.seen = TTLCache()
-        self.notified = TTLCache(ttl=float('inf'))
         self.limits = Limits()
         self.memory = ConversationMemory()
         self.throttled = TTLCache(ttl=60)
+        self.greeted = TTLCache(ttl=1800)
 
     def deliver(self, peer, cmid, answer):
-        outgoing = answer
-        if not self.notified.has(peer) and answer != NOTICE:
-            outgoing = NOTICE + '\n\n' + answer
-        self.vk.send(peer, cmid, outgoing)
-        self.notified.put(peer)
+        self.vk.send(peer, cmid, answer)
 
     def event(self, event):
         if not isinstance(event, dict) or event.get('type') != 'message_new':
@@ -154,6 +158,7 @@ class Bot:
         # Reset takes effect even if rate limits suppress the acknowledgement.
         if cmd == '/reset':
             self.memory.clear(peer)
+            self.greeted.remove(peer)
         if not self.limits.allow(peer):
             # One acknowledgement per minute; repeated excess events remain bounded.
             if not self.throttled.has(peer):
@@ -165,6 +170,9 @@ class Bot:
             self.seen.put(key)
             return
         remember = False
+        started = time.monotonic()
+        if cmd and not cmd.startswith('/'):
+            self.vk.typing(peer)
         if cmd == '/reset':
             answer = 'Память диалога очищена. Напишите новый вопрос об обучении.'
         elif cmd in ('/start', '/privacy'):
@@ -176,7 +184,25 @@ class Bot:
             if answer is None:
                 answer = self.brain.answer(text, history=self.memory.get(peer))
                 remember = answer != self.brain.kb.fallback()
+            hello, remainder = greeting(text)
+            if (hello and remainder and not self.greeted.has(peer)
+                    and len(text) <= MAX_INPUT and not sensitive(text)):
+                answer = hello + ' ' + answer
+        if cmd and not cmd.startswith('/'):
+            elapsed = time.monotonic() - started
+            if self.min_reply_delay >= 7 and 5 <= elapsed < self.min_reply_delay:
+                self.vk.typing(peer)
+                elapsed = time.monotonic() - started
+            if elapsed < self.min_reply_delay:
+                first_wait = min(5, self.min_reply_delay - elapsed)
+                time.sleep(first_wait)
+                remaining = self.min_reply_delay - (time.monotonic() - started)
+                if remaining > 0:
+                    self.vk.typing(peer)
+                    time.sleep(max(0, self.min_reply_delay - (time.monotonic() - started)))
         self.deliver(peer, cmid, answer)
+        if cmd and not cmd.startswith('/'):
+            self.greeted.put(peer)
         # Commit only after delivery, so failed sends and duplicate events add no turns.
         if remember:
             self.memory.add(peer, text, answer)

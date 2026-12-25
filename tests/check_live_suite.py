@@ -40,10 +40,8 @@ def main():
         clean = normalized(answer)
         errors = ['missing: ' + term for term in required if normalized(term) not in clean]
         errors += ['forbidden: ' + term for term in forbidden if normalized(term) in clean]
-        if first and not answer.startswith(NOTICE):
-            errors.append('first answer has no notice')
-        if not first and NOTICE in answer:
-            errors.append('notice repeated')
+        if NOTICE in answer:
+            errors.append('unexpected privacy notice')
         if 'Если согласны, отправьте /agree' in answer:
             errors.append('obsolete notice')
         if any(phrase in clean for phrase in ('в базе', 'базе знаний', 'нет сведений')):

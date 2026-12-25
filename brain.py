@@ -14,6 +14,15 @@ NOTICE = ('Я ИИ-помощник. Для подготовки ответа в
 LOG = logging.getLogger('vk_bot')
 
 
+def greeting(text):
+    match = re.match(r'^\s*(здравствуйте|здравствуй|привет|добрый день|доброе утро|добрый вечер)\b[\s!.,:;—-]*', text, re.I)
+    if not match:
+        return '', text
+    word = match.group(1).lower()
+    reply = {'здравствуй': 'Здравствуй', 'привет': 'Привет'}.get(word, word.capitalize())
+    return reply + '!', text[match.end():].strip()
+
+
 def sensitive(text):
     # Conservative filters: reject the whole message; do not forward redacted fragments.
     patterns = (
@@ -32,6 +41,14 @@ def local_reply(text, kb):
         return f'Сократите вопрос до {MAX_INPUT} символов и не указывайте личные данные.'
     if sensitive(text):
         return f'Не присылайте личные данные, пароли и реквизиты. Сообщение не передано в OpenAI. Напишите менеджеру: {kb.manager}.'
+    hello, remainder = greeting(text)
+    if hello and not remainder:
+        return hello + (' Чем могу помочь?' if hello == 'Привет!' else ' Что хотите узнать об обучении?')
+    social = re.sub(r'[.!?,\s]+$', '', text.strip().lower())
+    if social in ('спасибо', 'большое спасибо', 'спасибо большое', 'благодарю'):
+        return 'Пожалуйста! Если появятся вопросы, пишите.'
+    if social in ('до свидания', 'пока', 'до встречи'):
+        return 'До свидания! Хорошего дня.'
     if re.search(r'менеджер|оператор|жив(?:ой|ым)\s+человек', text, re.I):
         return f'Напишите менеджеру: {kb.manager}.'
     if re.search(r'запиш|записат|заброни|оплат|плат[её]ж', text, re.I):

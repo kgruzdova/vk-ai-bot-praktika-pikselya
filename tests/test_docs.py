@@ -19,7 +19,7 @@ class EditableDocsTests(unittest.TestCase):
             path.write_text(raw, encoding='utf-8')
             kb = Knowledge.load(root)
             self.assertIn('9 900 ₽', kb.facts['program_4.price'])
-            self.assertEqual(kb.facts['faq_7'], 'Да, учебный сертификат.')
+            self.assertEqual(kb.facts[kb.faq_key(r'^Есть ли сертификат\?$')], 'Да, учебный сертификат.')
 
     def test_duplicate_program_and_invalid_price_rejected(self):
         with tempfile.TemporaryDirectory() as folder:

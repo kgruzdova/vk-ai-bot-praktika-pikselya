@@ -20,6 +20,17 @@ def rows(text):
             yield cells
 
 
+def format_description(text):
+    title, separator, description = text.partition(': ')
+    if not separator:
+        return text
+    topics, marker, assignment = description.partition(' Итоговое задание')
+    lines = [title, '• ' + topics]
+    if marker:
+        lines.append('• Итоговое задание' + assignment)
+    return '\n'.join(lines)
+
+
 @dataclass
 class Knowledge:
     raw: str
@@ -136,10 +147,13 @@ class Knowledge:
         if plan['clarify']:
             return 'Какая программа и какие сведения вас интересуют?'
         enrollment = self.faq_key(r'запис|оплат')
-        parts = [self.enrollment_reply() if k == enrollment else self.facts[k]
-                 for k in dict.fromkeys(plan['facts']) if not (plan['unknown'] and k == enrollment)]
+        keys = [k for k in dict.fromkeys(plan['facts']) if not (plan['unknown'] and k == enrollment)]
+        parts = [self.enrollment_reply() if k == enrollment else
+                 format_description(self.facts[k]) if k.endswith('.description') else self.facts[k]
+                 for k in keys]
         if plan['identity']:
             parts.insert(0, 'Я ИИ-помощник учебного центра «Практика Пикселя».')
         if plan['unknown'] or not parts:
             parts.append(self.unknown_reply(question))
-        return '\n'.join(parts)[:3800]
+        separator = '\n\n' if any(k.endswith('.description') for k in keys) else '\n'
+        return separator.join(parts)[:3800]

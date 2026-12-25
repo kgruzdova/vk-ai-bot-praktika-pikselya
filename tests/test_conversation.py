@@ -43,7 +43,7 @@ class ConversationTests(unittest.TestCase):
         self.kb = Knowledge.load()
         self.http = FakeHTTP([])
         self.vk = FakeVK()
-        self.bot = Bot(self.vk, Brain(Settings(), self.kb, self.http))
+        self.bot = Bot(self.vk, Brain(Settings(), self.kb, self.http), min_reply_delay=0)
 
     def ask(self, text, selection, cmid=1, peer=44):
         self.http.results.append(completed(selection))
@@ -98,17 +98,16 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(len(inputs), 2)
         self.assertNotIn(NOTICE, self.vk.sent[-1][2])
 
-    def test_notice_is_per_user_and_retry_after_send_failure(self):
+    def test_no_notice_for_new_users_or_after_send_failure(self):
         self.vk.fail = True
         self.http.results.append(completed(plan(['program_1.price'])))
         with self.assertRaises(APIError):
             self.bot.event(event())
-        self.assertFalse(self.bot.notified.has(44))
         self.vk.fail = False
         self.ask('Цена Figma?', plan(['program_1.price']))
-        self.assertTrue(self.vk.sent[-1][2].startswith(NOTICE))
+        self.assertNotIn(NOTICE, self.vk.sent[-1][2])
         self.ask('Цена Figma?', plan(['program_1.price']), peer=45)
-        self.assertTrue(self.vk.sent[-1][2].startswith(NOTICE))
+        self.assertNotIn(NOTICE, self.vk.sent[-1][2])
 
     def test_optional_info_and_legacy_commands_do_not_require_confirmation(self):
         for cmid, command in enumerate(('/start', '/privacy', '/agree', '/stop'), 1):

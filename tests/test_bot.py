@@ -47,7 +47,11 @@ class FakeVK:
 
     def __init__(self):
         self.sent = []
+        self.activities = []
         self.fail = False
+
+    def typing(self, peer):
+        self.activities.append(peer)
 
     def send(self, *args):
         if self.fail:
@@ -204,22 +208,55 @@ class EventTests(unittest.TestCase):
     def setUp(self):
         self.vk = FakeVK()
         self.brain = FakeBrain(Knowledge.load())
-        self.bot = Bot(self.vk, self.brain)
+        self.bot = Bot(self.vk, self.brain, min_reply_delay=0)
 
-    def test_first_question_answers_immediately_and_notice_is_shown_once(self):
+    def test_first_question_answers_without_notice_and_shows_typing(self):
         self.bot.event(event(cmid=1))
         self.assertEqual(len(self.brain.calls), 1)
-        self.assertTrue(self.vk.sent[-1][2].startswith(NOTICE + '\n\n'))
+        self.assertNotIn(NOTICE, self.vk.sent[-1][2])
+        self.assertEqual(self.vk.activities, [44])
         self.assertIn('6 900', self.vk.sent[-1][2])
         self.bot.event(event(cmid=2))
         self.assertEqual(len(self.brain.calls), 2)
         self.assertNotIn(NOTICE, self.vk.sent[-1][2])
         self.assertNotIn(NOTICE, self.bot.memory.get(44)[1]['content'])
 
+    def test_reply_waits_seven_seconds_and_refreshes_typing(self):
+        now = [0.0]
+        def wait(seconds):
+            now[0] += seconds
+        self.bot.min_reply_delay = 7
+        with patch('vk.time.monotonic', side_effect=lambda: now[0]), patch('vk.time.sleep', side_effect=wait):
+            self.bot.event(event())
+        self.assertEqual(now[0], 7)
+        self.assertEqual(self.vk.activities, [44, 44])
+        self.assertEqual(len(self.vk.sent), 1)
+
     def test_sensitive_first_question_is_not_forwarded(self):
         self.bot.event(event('Телефон +79991234567'))
         self.assertEqual(self.brain.calls, [])
         self.assertIn('не передано', self.vk.sent[-1][2])
+
+    def test_social_messages_do_not_call_model_or_replace_program_context(self):
+        self.bot.event(event(cmid=1))
+        history = self.bot.memory.get(44)
+        for cmid, text, expected in ((2, 'Привет!', 'Привет!'),
+                                     (3, 'Спасибо', 'Пожалуйста!'),
+                                     (4, 'До свидания', 'До свидания!')):
+            self.bot.event(event(text, cmid=cmid))
+            self.assertTrue(self.vk.sent[-1][2].startswith(expected))
+        self.assertEqual(len(self.brain.calls), 1)
+        self.assertEqual(self.bot.memory.get(44), history)
+
+    def test_greeting_with_question_is_once_per_dialogue_and_reset(self):
+        for cmid in (1, 2):
+            self.bot.event(event('Здравствуйте, сколько стоит Figma?', cmid=cmid))
+            answer = self.vk.sent[-1][2]
+            self.assertEqual(answer.startswith('Здравствуйте!'), cmid == 1)
+            self.assertIn('6 900', answer)
+        self.bot.event(event('/reset', cmid=3))
+        self.bot.event(event('Привет, сколько стоит Figma?', cmid=4))
+        self.assertTrue(self.vk.sent[-1][2].startswith('Привет!'))
 
     def test_manager_without_model_call(self):
         self.bot.event(event('Позовите менеджера'))
@@ -367,6 +404,18 @@ class InfrastructureTests(unittest.TestCase):
         self.assertEqual(forms[0]['access_token'], ['fake-token'])
         self.assertNotIn('fake-token', http.calls[0][0])
         self.assertEqual(forms[0]['dont_parse_links'], ['1'])
+
+    def test_vk_typing_uses_group_id_and_tolerates_rejection(self):
+        http = FakeHTTP([{'response': 1}, {'error': {'error_code': 15}}])
+        vk = VK(Settings(vk_token='fake-token', group_id=123), http)
+        vk.typing(44)
+        vk.next_call = 0
+        vk.typing(44)
+        form = parse_qs(http.calls[0][1]['body'].decode())
+        self.assertTrue(http.calls[0][0].endswith('/messages.setActivity'))
+        self.assertEqual(form['group_id'], ['123'])
+        self.assertEqual(form['peer_id'], ['44'])
+        self.assertEqual(form['type'], ['typing'])
 
     def test_unsafe_longpoll_urls_rejected(self):
         for url in ('http://lp.vk.com', 'https://vk.com.evil.test/x',
